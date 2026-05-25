@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Live Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<style>
+  body { font-family: system-ui; background: #0f1117; color: #e2e8f0; margin: 0; padding: 24px; }
+  h1 { color: #63b3ed; margin-bottom: 24px; }
+  .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px; }
+  .card { background: #1a1d27; border: 1px solid #2d3748; border-radius: 8px; padding: 16px; }
+  .label { font-size: 12px; color: #718096; text-transform: uppercase; }
+  .value { font-size: 28px; font-weight: bold; color: #63b3ed; margin-top: 4px; }
+  canvas { max-height: 200px; }
+  .status { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #48bb78; margin-right: 8px; }
+</style>
+</head>
+<body>
+<h1><span class="status" id="status"></span>Live Server Dashboard</h1>
+<div class="metrics">
+  <div class="card"><div class="label">CPU</div><div class="value" id="cpu">--</div></div>
+  <div class="card"><div class="label">Memory (MB)</div><div class="value" id="mem">--</div></div>
+  <div class="card"><div class="label">Threads</div><div class="value" id="threads">--</div></div>
+  <div class="card"><div class="label">Handles</div><div class="value" id="handles">--</div></div>
+</div>
+<div class="card"><canvas id="chart"></canvas></div>
+<script>
+const connection = new signalR.HubConnectionBuilder().withUrl("/hubs/metrics").withAutomaticReconnect().build();
+const cpuHistory = [];
+const chart = new Chart(document.getElementById("chart"), {
+  type: "line",
+  data: { labels: [], datasets: [{ label: "CPU %", data: cpuHistory, borderColor: "#63b3ed", tension: 0.4, fill: true, backgroundColor: "rgba(99,179,237,0.1)" }] },
+  options: { scales: { y: { min: 0, max: 100 } }, animation: false }
+});
+connection.on("MetricsUpdate", m => {
+  document.getElementById("cpu").textContent = m.cpuPercent.toFixed(1) + "%";
+  document.getElementById("mem").textContent = m.memoryMb.toFixed(0);
+  document.getElementById("threads").textContent = m.threadCount;
+  document.getElementById("handles").textContent = m.handleCount;
+  if (chart.data.labels.length > 60) { chart.data.labels.shift(); cpuHistory.shift(); }
+  chart.data.labels.push(new Date(m.timestamp).toLocaleTimeString());
+  cpuHistory.push(m.cpuPercent);
+  chart.update();
+});
+connection.on("Alert", a => console.warn("ALERT:", a.message));
+connection.onreconnected(() => document.getElementById("status").style.background = "#48bb78");
+connection.onclose(() => document.getElementById("status").style.background = "#fc8181");
+connection.start().then(() => { document.getElementById("status").style.background = "#48bb78"; });
+</script>
+</body>
+</html>
